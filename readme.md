@@ -1,4 +1,4 @@
-## Directory Overview
+## Directory Overview of /code
 - `nas/`: Neural architecture supernet components.
   - `supergraphnetwork.py`: Defines `SupergraphNetwork` (stem + sequence of `SupergraphCell` + global pool + classifier).
   - `supergraphcell.py`: Implements per–cell node aggregation and op execution.
@@ -14,7 +14,6 @@
 - `dataset/`: Expected raw dataset files (MNIST idx ubyte files or CIFAR binary batches).
 - Root files:
   - `main.py`: Runs baseline supernet training and multiple NAS experiments.
-  - `*.pth`: Saved model weight checkpoints when running
 
 ## Search Modes
 - Proxy evaluation: `fitness_train_epochs=0` (uses inherited supernet weights; fast, less discriminative).
@@ -26,11 +25,19 @@ Running experiments writes:
 - `logs/<exp>_initial_architecture.pkl` and `logs/<exp>_final_architecture.pkl`: Pickled `ArchitectureIndividual.graph` dicts.
 - `<exp>_final*.pth`: Trained final chosen architecture weights.
 
+## Dependencies
+Python 3.10+
+NumPy
+MatPlotLib
+PyTorch (CUDA 12.6+): https://pytorch.org/get-started/locally/
+CIFAR-10 Dataset: https://www.cs.toronto.edu/~kriz/cifar.html
+MNIST Dataset: http://yann.lecun.com/exdb/mnist/
+
 ## How to Run
-1. Adjust experiments in `main.py` (epochs, generations, penalties).
-2. Run main.py
+1. Download the CIFAR-10 and MNIST dataset into /dataset.
+2. Run main.py (experiments already set up)
 4. After completion:
    - Check `logs/` for CSV + architecture pickles.
    - Check `plots/` (created automatically) for metric and architecture visualizations.
 
-Optionally, I used the markov cluster because no way am I doing this with a single GPU. I did it the lazy way of creating multiple main files with a single experiment on each, and running slurms on the files specifying one GPU each.
+Highly recommend running on a GPU with 16GB+ VRAM. Larger experiments may not run otherwise. Optionally, you can use the HPC by creating a Python venv and running a slurm job for each experiment. 

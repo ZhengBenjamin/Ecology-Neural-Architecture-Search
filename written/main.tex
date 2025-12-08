@@ -1,0 +1,298 @@
+\documentclass[sigconf]{acmart}
+\usepackage{subcaption}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{dblfloatfix}
+
+\AtBeginDocument{%
+  \providecommand\BibTeX{{%
+    Bib\TeX}}}
+
+\setcopyright{none}
+\settopmatter{printacmref=false, printccs=false, printfolios=false}
+\renewcommand{\footnotetextcopyrightpermission}[1]{}
+\pagestyle{plain}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5\baselineskip}
+\acmConference{}
+\acmBooktitle{}
+
+\begin{document}
+
+\title{Topological Neural Architecture Search via Ecological Population Dynamics}
+
+\author{Benjamin Zheng}
+\affiliation{%
+  \institution{Case Western Reserve University}
+  \city{Cleveland}
+  \state{Ohio}
+  \country{USA}}
+\email{benjaminzheng@case.edu}
+
+\renewcommand{\shortauthors}{Benjamin Zheng}
+\renewcommand{\shorttitle}{Topological Neural Architecture Search via Ecological Population Dynamics}
+
+\maketitle
+\section{Introduction}
+Neural Architecture Search (NAS) has become a promising approach for automating the design of deep learning models. Instead of relying on manually crafted architectures, NAS systems explore a structured search space and identify configurations that perform well for a given task. This project implements an evolutionary NAS framework built on top of a supernetwork, then trains and evaluates the best discovered architecture. The goal is to design a lightweight search method that operates over graph structured architectures while remaining practical to train on limited hardware. 
+
+\section{Background: Neural Architecture Search}
+NAS refers to a set of techniques for automatically designing neural network architectures. Traditional NAS frameworks often consists of three main components: 
+
+\begin{enumerate}
+  \item Search Space: A set of possible architectures, often encoded as computational graphs with nodes representing operations and edges representing data flow 
+  \item Search Strategy: A method to explore the search Space. Common strategies include reinforcement learning, evolutionary algorithms, gradient-based search, or random sampling with weight sharing. 
+  \item Performance Estimation: A way to evaluate each candidate architecture, usually involving training the architecture directly or leveraging tricks like shared weights to reduce computation. 
+\end{enumerate}
+
+The promise of NAS lies in its ability to discover novel architectural patterns that human designers might overlook, automate the  process of architecture engineering, and adapt designs to specific tasks or hardware constraints. By systematically exploring the space of possible architectures, NAS has the potential to democratize deep learning by reducing the need for domain expertise and manual trial-and-error. However, the field faces persistent challenges that limit its practical adoption. The computational expense of evaluating candidate architectures remains prohibitively high for many applications, requiring substantial GPU resources even with modern acceleration techniques. The reliability and generalization of discovered architectures is also uncertain, as designs that perform well during search may not transfer effectively to different datasets or training regimes. Additionally, the discrete and combinatorial nature of architecture spaces makes optimization difficult, leading to issues like search instability, premature convergence, and sensitivity to hyperparameter choices.
+
+\section{Related Work}
+
+\subsection{Reinforcement Learning NAS (RL-NAS)}
+Neural Architecture Search with Reinforcement Learning, pioneered by Zoph and Le\cite{rl_nas}, frames the architecture design problem as a sequential decision-making task. The approach employs a recurrent neural network (RNN) controller that generates variable-length architecture descriptions by sampling operations and connectivity patterns token by token. The controller network is trained using the REINFORCE policy gradient algorithm, where the validation accuracy of each generated architecture serves as the reward signal. This setup treats the discrete space of possible architectures as an environment that the controller learns to navigate through trial and error.
+
+While this method successfully discovered novel architectures that matched or exceeded human-designed networks, it suffers from extreme computational cost and training instability. Each sampled architecture must be trained to convergence to obtain an accurate reward signal, resulting in search processes requiring thousands of GPU-hours. The sparse and delayed nature of the reward signal makes the reinforcement learning optimization challenging, as the controller receives feedback only after full training completes. Additionally, the high variance in reward estimates can cause the controller to prematurely converge to suboptimal architectural patterns discovered early in the search. 
+
+\subsection{Efficient Neural Architecture Search (ENAS)}
+To address the computational inefficiency of standard RL-NAS, Pham et al.\cite{enas} introduced Efficient Neural Architecture Search (ENAS), which dramatically reduces search costs through aggressive parameter sharing. ENAS constructs a large supergraph containing all possible architectures in the search space, where different architectures correspond to different subgraphs. Instead of training each sampled architecture from scratch, ENAS trains the supergraph weights once and reuses these shared weights to evaluate all candidate architectures. The controller is trained simultaneously with the supergraph through alternating optimization: the supergraph weights are updated to minimize loss across sampled architectures, while the controller is updated via policy gradients to generate architectures with higher validation accuracy.
+
+This weight-sharing strategy reduces search time from thousands of GPU-hours to less than a day on a single GPU, achieving over 1000x speedup compared to the original NAS approach. However, ENAS introduces new challenges: the shared weights may not accurately reflect the true performance of individual architectures when trained independently, creating a biased proxy signal. The coupling between controller training and supergraph weight optimization can also lead to instability, where the controller exploits artifacts of the current weight state rather than discovering genuinely superior architectures.
+
+\subsection{Differentiable Architecture Search (DARTS)}
+DARTS\cite{darts}, introduced by Liu et al., takes a fundamentally different approach by relaxing the discrete architecture search space into a continuous one amenable to gradient-based optimization. Instead of sampling discrete architectures, DARTS represents each edge in the computational graph as a weighted mixture of all possible operations, where the mixing weights (architecture parameters) are continuous and differentiable. The search objective becomes an optimization problem: the network weights are optimized on the training set to minimize task loss, while the architecture parameters are optimized on the validation set to minimize validation loss. This allows both sets of parameters to be updated simultaneously via gradient descent, eliminating the need for reinforcement learning or evolutionary search.
+
+The continuous relaxation enables DARTS to complete architecture search in less than a day on a single GPU while achieving competitive performance. However, this approach suffers from several pathologies. The method is highly sensitive to hyperparameter choices, particularly the learning rates and weight decay applied to architecture parameters. Without careful regularization, DARTS tends to converge to degenerate solutions that favor parameter-free operations like skip connections, effectively collapsing the search. The final discretization step, which selects the top-k operations per edge based on learned weights, can also produce architectures that perform significantly worse than suggested by their continuous counterparts, creating a gap between search-time and evaluation-time performance. 
+
+\subsection{Graph-based Evolutionary NAS (G-EvoNAS)}
+G-EvoNAS\cite{g_evonas} combines evolutionary algorithms with graph-based architecture representations to search neural network topologies. Unlike gradient-based methods, G-EvoNAS directly operates on discrete graph structures representing neural architectures, where nodes correspond to operations and edges define information flow. The method employs genetic operators including mutation (modifying operations or connections) and crossover (combining architectural patterns from parent networks) to evolve a population of candidate architectures over multiple generations. Each architecture is evaluated by training on a subset of data, and selection pressure drives the population toward higher-performing designs.
+
+The evolutionary approach offers several advantages: it naturally handles discrete search spaces without continuous relaxation, maintains population diversity through genetic variation, and can escape local optima through stochastic mutations. However, evolutionary NAS methods face challenges in computational efficiency, as each architecture typically requires training to evaluate fitness. Population diversity can also collapse if selection pressure is too strong, leading to premature convergence. G-EvoNAS addresses some of these issues through careful design of genetic operators and fitness evaluation strategies, achieving competitive results on benchmark datasets while demonstrating the viability of evolution-based search for neural architecture design.
+
+Across all categories, one of the consistent challenges is balancing expressiveness of the search space with the cost of evaluating each candidate architecture.
+
+\section{Approach: Ecology Based NAS}
+This paper introduces an ecology based evolutionary NAS framework built on top of a supernetwork. The implementation employs a population based evolutionary approach where neural network architectures are treated as individuals within an ecosystem. The search operates on a weight sharing supergraph, implemented through the \texttt{SupergraphNetwork} class, which contains possible operations (3x3 convolutions, 5x5 convolutions, and skip connections) on all possible edges between nodes in each cell. Each architecture individual in the population represents a specific sub-network configuration by selecting which operations to use on which edges. The search process maintains a population of architecture candidates that interact through ecological dynamics over multiple generations, ultimately converging towards a high performing efficient designs. 
+
+During the ecology run, all candidate architectures in the population share weights through the supernetwork. This means that when evaluating different individuals, each sub-network reuses the same underlying weights for its active edges and operations. As a result, the fitness of each candidate is estimated based on shared parameters, which enables efficient evaluation.
+
+\subsection{Architecture Representation}
+Individual architectures are encoded as directed acyclic graphs (DAGs) through the \texttt{ArchitectureIndividual} class. Each individual contains \texttt{n\_cells} computational cells, where each cell as \texttt{num\_nodes} nodes arranged in a topological order. The architecture representation is stored as a nested dictionary mapping \texttt{cell\_index: {(source\_node, target\_node): operation}}. For a cell with 4 nodes, there are potentially 6 directed edges: \\$(0,1), (0,2), (0,3), (1,2), (1,3), (2,3)$, where node 0 represents the input. Each edge can be assigned one of three operations: 3x3 convolution, 5x5 convolution, or skip connection, resulting in a discrete search space of size $3^6 = 729$ (${ops}^{edges}$) possible architectures per cell. The complete network architecture comprises multiple such cells stacked sequentially, with a stem convolution layer for initial feature extraction and a global pooling layer followed by a linear classifier for final predictions.
+
+\subsection{Fitness Evaluation with Capacity Regularization}
+The fitness evaluation process balances accuracy against architectural complexity through a capacity-penalized objective function. For each individual architecture, fitness is computed as:
+\[f = accuracy - \lambda \cdot E\]
+where $accuracy$ is the validation accuracy of the architecture after partial training, $E$ is the estimated number of edges (capacity) across all cells in the architecture, and $\lambda$ is a regularization coefficient controlling the trade-off between accuracy and complexity (think of it as a capacity penalty). The edge count $E$ is computed by summing over the number of active edges in each cell:
+\[E = \sum_{c=1}^{n\_cells} edges_c\]
+This regularization term discourages architectures that achieve higher accuracy simply by increasing capacity, instead favoring designs that demonstrate genuine architectural superiority. The evaluation supports two modes:
+
+\begin{enumerate}
+  \item Fast proxy evaluation using a few forward passes on a subset of validation data to estimate accuracy quickly.
+  \item Training based evaluation where the architecture is trained from scratch for a specified number of epochs before measuring accuracy.\
+\end{enumerate}
+
+The proxy mode enables rapid fitness estimation during population interactions, while the training based mode provides a more accurate performance estimate for evaluation steps.
+
+\subsection{Ecological Interaction Mechanisms}
+The search process uses four distinct ecological interactions that shape the population dynamics: cooperation, predation, mutation, and resource competition. These interactions occur after fitness evaluation and sorting, with the top elite\_size individuals (typically 2) preserved without modification to guarantee monotonic improvement of the best solution.\\
+
+\begin{enumerate}
+  \item \textbf{Cooperation} occurs between architectures with similar fitness (fitness difference < \texttt{cooperation\_threshold}) and facilitates the exchanges of successful design patterns. When two individuals cooperate, they examine their shared edges (edges that exist in both architectures) and randomly swap operations with probability \texttt{p\_copy}. Mathematically, for individuals $A$ and $B$ with graphs $G_A$ and $G_B$, cooperation operates on the set of shared edges 
+  \[S = \{(i,j) | (i,j) \in G_A \cap G_B\}\]
+  For each shared edge, with probability \texttt{p\_copy}, the operation assignment is swapped between the two individuals, allowing successful operations to propagate horizontally through the population.\\
+
+  \item \textbf{Predation} creates pressure and niche differentiation between individuals with dissimilar fitness. When a weaker individual (victim) interacts with a stronger one (attacker), the victim probabilistically loses edges that are also present in the attacker's architecture. The population mechanism removes consisted edges with probability \texttt{p\_drop}, subject to two constraints: a minimum viability threshold ensuring at least 2 edges remain per cell, and a maximum removal limit of one third of the victim's edges per interaction. For an attacker with edge set $E_A$ and victim with edge set $E_V$, the predation operates on the intersection
+  \[E_{contested} = E_A \cap E_V\]
+  Each edge in $E_{contested}$ is removed from the victim's architecture with probability \texttt{p\_drop}, enforcing architectural diversity and preventing convergence to similar designs from monopolizing the search space. \\ 
+
+  \item \textbf{Mutation} introduces random variations into individual architectures to maintain genetic diversity. Each individual has a probability \texttt{p\_mutate} of undergoing mutation, where a randomly selected edge in each cell has its operation replaced with a different operation chosen uniformly from the available set. For an individual with edge set $E$, mutation selects a random edge $(i,j) \in E$ and assigns a new operation $op_{new} \neq op_{current}$, allowing for the exploration of novel configurations. This stochastic process helps the population escape local optima and discover diverse architectural patterns. \\
+  
+  \item \textbf{Resource Competition} simulates environmental constraints by pruning excess edges when an architecture exceeds the maximum edge limit \texttt{max\_edges} per cell. If the edge count $E_c$ in a cell exceeds \texttt{max\_edges} for any cell, the algorithm randomly selects and removes $E_c - max\_edges$ edges to satisfy the constraint. This mechanism simulates limited computational resources and is another way I enforce architectural simplicity.
+\end{enumerate}
+
+\subsection{Generation Level Evolution Process}
+Each generation follows a structured sequence: fitness evaluation, population sorting, elite preservation, ecological interactions, and elite restoration. The \texttt{ecology\_step} function first evaluates all individuals in the population using the shared supergraph weights, computing fitness with the capacity penalty. The population is then sorted in descending order by fitness, and the top \texttt{elite\_size} individuals are cloned to preserve them from subsequent modifications.
+
+The interaction phase operates on the non-elite portion of the population (indices \texttt{elite\_size} to \texttt{population\_size}). For each pair of individuals $(i, j)$ where $i < j$, the algorithm computes their fitness difference $\triangle f = |fitness_i - fitness_j|$. If $\triangle f < 0.05$, indicating similar performance, the pair undergoes cooperation to share successful patterns. Otherwise, if $fitness_j < fitness_i$, predation occurs with the weaker individual ($j$) as victim and the stronger ($i$) as attacker. After pairwise interactions, each non-elite individual undergoes independent mutation and resource competition. Finally, the preserved elite individuals replace the worst-performing members of the modified population, to make sure that the best solutions from the previous generation persist into the next.
+
+\subsection{Multi Generation Search and Convergence}
+The complete search process (\texttt{run\_ecology\_nas}) spans multiple generations to allow gradual convergence towards high quality architectures. The algorithm begins by initializing a random population of \texttt{population\_size} individuals, where each architecture is constructed by assigning operations to all possible edges in each cell. A baseline architecture using exclusively 3x3 convolutions on all edges is evaluated without capacity penalty to provide a reference point for measuring improvement.
+
+Over successive generations, the ecological dynamics drive the population towards regions of the search space containing efficient, high performing architectures. The combination of elitism, cooperation (spreading good patterns), predation (enforcing diversity), and mutation (exploring new regions) creates a balanced search strategy that avoids premature convergence while maintaining progress towards the optimum. The capacity penalty coefficient $\lambda$ continuously biases selection towards architectures that achieve competitive accuracy with fewer edges, encouraging the search to discover lightweight designs.
+
+After the specified number of generations, the best individual from the final population represents the discovered architecture. This architecture is then materialized as a standalone neural network by constructing a new \texttt{SupergraphNetwork} instance and extracting the sub-network defined by the best individual's graph. This final architecture is trained from scratch for a full number of epochs to obtain an accurate measure of its performance on the target task.
+
+\section{Experiment}
+A weight sharing supergraph was instantiated per dataset and used for ecology based NAS and baseline training. Two datasets were used: CIFAR-10\cite{cifar10} and MNIST\cite{mnist}. For both datasets, two supergraph configurations were tested. Since MNIST is a simpler dataset, a simpler supergraph configuration was used with 4 cells and 4 nodes per cell, and 8 cells with 4 nodes per cell. For CIFAR-10, configurations with 16 cells and 8 nodes per cell, and 8 cells with 8 nodes per cell were used. Each architecture individual was initialized with random edges and weights among them. The point of these two starting points is to observe how search performance varies with different capacity starting points.
+
+The ecology NAS was run for up to 300 generations with a population size of 30. Fitness was evaluated either using a proxy method (a few forward passes) or by training for a small number of epochs (5 epochs). Interactions were applied each generation with the following parameters: $elite\_size = 2$, $p\_copy = 0.3$, $cooperation\_threshold = 0.03$, $p\_drop = 0.3$, $p\_mutate = 0.01$, and $max\_edges = 50$. Both CIFAR-10 and MNIST loaders preloaded the full train set into memory, randomly permute per batch call, slice to $max\_images = 100$ and returned normalized torch tensors. Test evaluation used a single randomized test batch of 10000 images.
+
+The primary metric used was test classification accuracy on the held out test batch. Secondary metrics included the number of active edges and our fitness metric. Final comparison reported baseline accuracy vs discovered architecture accuracy and relative improvement, while observing whether gains persisted under capacity penalty pressure. 
+
+The neural architecture search pipeline was distributed across multiple compute platforms. Preliminary and mid-scale experiments were run locally on a single NVIDIA RTX 4080 GPU. Larger-scale evaluations and extended training procedures were executed on the Markov high-performance computing cluster at Case Western Reserve University\cite{markov}.
+
+\section{Results}
+\subsection{Proxy Evaluation Results}
+Table 1 summarizes the initial baseline accuracy versus the final accuracy of the best discovered architecture after running ecology based NAS using proxy evaluation. Each of the models are trained for 300 epochs.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{|c|c|c|c|c|c|}
+  \hline
+  \textbf{Dataset} & \textbf{Cells} & \textbf{Nodes} & \textbf{Initial Acc} & \textbf{Final Acc} & \textbf{Diff} \\
+  \hline
+  \texttt{MNIST} & 4 & 4 & 98.23 & 96.91 & -1.32 \\
+  \texttt{MNIST} & 8 & 4 & 97.73 & 95.34 & -2.39 \\
+  \texttt{CIFAR10} & 16 & 4 & 56.43 & 61.17 & +4.74 \\
+  \texttt{CIFAR10} & 8 & 4 & 53.91 & 56.88 & +2.97 \\
+  \hline
+\end{tabular}
+\vspace{0.2cm}
+\caption{Initial vs Final Accuracy for Proxy Evaluation. Metrics are in percentages (\%).}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \begin{subfigure}[a]{0.67\textwidth}
+    \includegraphics[width=\textwidth]{images/cifar_8_4_proxy_initial_architecture.png}
+    \caption{Initial Architecture}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[a]{0.67\textwidth}
+    \includegraphics[width=\textwidth]{images/cifar_8_4_proxy_final_architecture.png}
+    \caption{Final Architecture}
+  \end{subfigure}
+  \caption{CIFAR-10 8 Cells, 4 Nodes: Proxy Evaluation Initial vs Final Discovered Architecture}
+\end{figure*}
+
+Looking at the results, proxy evaluation produced some mixed results. On MNIST, the best discovered architectures actually performed worse than the initial baseline, with final accuracies of 96.91\% and 95.34\% for the 4-cell/4-node and 8-cell/4-node configurations, representing declines of 1.32\% and 2.39\% respectively. On the CIFAR-10 dataset, the 16-cell/4-node configuration improved from an initial accuracy of 56.43\% to 61.17\%, a gain of 4.74\%, while the 8-cell/4-node configuration increased from 53.91\% to 56.88\%, a gain of 2.97\%. 
+
+When looking at the architectures themselves (Figure 1), there is a clear trend towards more compact designs with fewer active edges. The initial architecture for CIFAR-10 8-cell/4-node had 48 active edges, while the final discovered architecture had only 28 active edges. This suggests that the ecology NAS using proxy evaluation may be able to identify more compact architectures while still maintaining reasonable accuracy. However, the overall gains are modest and inconsistent across datasets.
+
+The core issue appears that the proxy estimation using pre-trained supernet weights doesn't provide enough selection pressure to distinguish good architectures from bad ones. When you evaluate a sub-architecture using the inherited weights from the full supernet, you're essentially testing how well that particular path through the supernet works with weights that were trained to simultaneously support all possible paths. This creates a smoothed fitness landscape where most architectures perform similarly, since they all leverage the same underlying learned features. The capacity penalty of 0.001 multiplied by 30-50 edges adds another 5-10\% penalty, which further compresses the fitness differences. As a result, the evolutionary interactions have little meaningful signal to act upon, leading to random drift rather than directed improvement.
+
+\subsection{Training Based Evaluation Results}
+
+Table 2 summarizes the initial baseline accuracy versus the final accuracy of the best discovered architecture after running ecology based NAS using training based evaluation. Each of the models are trained for 500 epochs for CIFAR-10, 200 epochs for MNIST.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{|c|c|c|c|c|c|}
+  \hline
+  \textbf{Dataset} & \textbf{Cells} & \textbf{Nodes} & \textbf{Initial Acc} & \textbf{Final Acc} & \textbf{Diff} \\
+  \hline
+  \texttt{MNIST} & 4 & 4 & 98.12 & 98.82 & +0.80 \\
+  \texttt{MNIST} & 8 & 4 & 98.52 & 99.15 & +0.63 \\
+  \texttt{CIFAR10} & 8 & 4 & 75.58 & 78.63 & +3.05 \\
+  \texttt{CIFAR10} & 16 & 4 & 65.65 & 69.95 & +4.30 \\
+  \hline
+\end{tabular}
+\vspace{0.2cm}
+\caption{Initial vs Final Accuracy for Training-Based Evaluation. Metrics are in percentages (\%).}
+\end{table}
+
+Training-based evaluation produced some improvements compared to proxy evaluation. On MNIST, the best discovered architectures achieved final accuracies of 98.82\% and 99.15\% for the 4-cell/4-node and 8-cell/4-node configurations, representing gains of 0.80\% and 0.63\% over their respective baselines. This however, does not really tell us much about the effectiveness of the ecology based NAS since MNIST is a very simple dataset where even random architectures can achieve high accuracy. The small gains here may simply reflect normal variance in training rather than meaningful architectural improvements.
+
+For CIFAR-10, the 8-cell/4-node configuration improved from an initial accuracy of 75.58\% to 78.63\%, a gain of 3.05\%, while the 16-cell/4-node configuration increased from 65.65\% to 69.95\%, a gain of 4.30\%. Unlike MNIST, CIFAR-10 actually forces the search algorithm to make real architectural decisions that matter. The pattern is intuitive, as the search space grows, the baseline model becomes weaker because it treats all initial edges active which spreads capacity thin. The ecology NAS is able to gradually filter out weak architectural choices and concentrates on operations that perform better inside the cell. Larger models here benefit more from this filtering effect because they begin with more redundancy and more opportunities for improvement.
+
+\begin{figure}[h]
+  \centering
+  \begin{subfigure}[a]{0.5\textwidth}
+    \includegraphics[width=\textwidth]{images/cifar_8_4_initial_architecture.png}
+    \caption{Initial Architecture}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[a]{0.5\textwidth}
+    \includegraphics[width=\textwidth]{images/cifar_8_4_final_architecture.png}
+    \caption{Final Architecture}
+  \end{subfigure}
+  \caption{CIFAR-10 8 Cells, 4 Nodes: Initial vs Final Discovered Architecture}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.5\textwidth}
+        \includegraphics[width=\textwidth]{images/cifar_8_4_fitness.png}
+        \caption{Fitness Over Generations}
+    \end{subfigure}
+    \begin{subfigure}[b]{0.5\textwidth}
+        \includegraphics[width=\textwidth]{images/cifar_8_4_accuracy.png}
+        \caption{Accuracy Over Generations}
+    \end{subfigure}
+    \begin{subfigure}[b]{0.5\textwidth}
+        \includegraphics[width=\textwidth]{images/cifar_8_4_num_nodes.png}
+        \caption{Edge Count Over Generations}
+    \end{subfigure}
+    \caption{CIFAR-10 8 Cells, 4 Nodes: Fitness, Accuracy, and Edge Count Over Generations}
+\end{figure}
+
+When looking at the number of edges over generations (Figure 2c), the number of edges in the discovered architectures increases steadily. Early in the search, architectures tend to remain compact with roughly 48-52 active edges. After roughly 100 generations, the system begins to favor architectures with additional connections and more active pathways between nodes. By the end of the search, architectures consistently exceed 65 edges.  
+
+This consistent upward trend suggests that ecology based selection pressure is not merely rewarding accuracy in isolation. Instead, the fitness formulation encourages architectures that maintain stronger viability, meaning that operations and connections that contribute positively to the local interaction ecosystem are more likely to persist despite the capacity penalty. The intermittent dips in edge count reflect mutation events where connections are temporary lost, but the population quickly reestablishes more complex structures. 
+
+Accuracy across generations (Figure 2b) follows a more irregular trajectory where there is substantial noise in the evaluation. Zooming out however, we see that there is a general trend of improvement over time. Fluctuations arise because accuracy is only one component of the fitness function where architectures with high accuracy but poor capacity trade-offs may be penalized. Additionally, the weight sharing supergraph introduces some noise into the evaluation since peer architectures share weights that may not be optimal for their specific configuration. This behavior is expected however, since the search avoids collapsing into local optima that favors brittle architectures, instead maintaining diversity through ecological interactions.
+
+When looking at the best fitness curve over generations (Figure 2a), there is a stable upward trend compared to the raw accuracy curve. Fitness increases quickly during the early generations as the population rapidly explores the search space and identifies promising configurations. After roughly 150 generations, the fitness curve begins to plateau, indicating that the population is converging towards a set of high performing architectures. The steady increase in fitness despite fluctuations in accuracy suggests that the capacity penalty is effectively guiding the search towards more efficient designs that balance performance with complexity.
+
+\subsection{Comparison to Other NAS Methods}
+
+\begin{table*}[!t]
+  \centering
+  \begin{tabular}{lcc}
+    \toprule
+    \multirow{2}{*}{\textbf{Method}} & {\textbf{Params}} & \textbf{Error} \\ 
+    & (million) & ($\%$) \\
+    \midrule 
+      Neural Architecture Search v1 no stride or pooling \cite{rl_nas} & 4.2 & 5.5 \\
+      Neural Architecture Search v2 predicting strides & 2.5 & 6.01 \\
+      Neural Architecture Search v3 maxPooling + more filters & 7.1 & 4.47 \\
+    \midrule
+      ENAS + macro search space \cite{enas} & 21.3 & 4.23 \\
+      ENAS + micro search space & 4.6 & 3.54 \\
+    \midrule 
+      G-EvoNAS \cite{g_evonas} & 3.2 & 2.48 \\
+    \midrule
+      Topological Ecology based NAS (8 Cells / 4 Nodes) & 13.7 & 21.23 \\
+      Topological Ecology based NAS (16 Cells / 4 Nodes) & 27.5 & 30.05 \\
+    \bottomrule \\
+  \end{tabular}
+  \caption{Classification errors and parameters on CIFAR-10 compared to other NAS methods.}
+\end{table*}
+
+When comparing the discovered architectures to other NAS methods on CIFAR-10 (Table 3), the ecology based NAS underperforms significantly. The best discovered architecture with 8 cells and 4 nodes achieves an error rate of 21.23\% with 13.7 million parameters, while the 16-cell/4-node configuration has an error rate of 30.05\% with 27.5 million parameters. In contrast, established NAS methods like ENAS\cite{enas} achieve error rates as low as 3.54\% with only 4.6 million parameters, and G-EvoNAS \cite{g_evonas} achieves 2.48\% error with just 3.2 million parameters.
+
+The poor scaling behavior where increased capacity actually degrades performance, suggests that the evolutionary operations may not be well adapted to the discrete, graph based architecture representation. Ecological interactions like predation and cooperation were originally designed for continuous parameter spaces, and their transition to NAS may not preserve the properties that make them effective in biological systems. Then, theres the search space itself. It may lack the architectural constraints that make ENAS\cite{enas} and G-EvoNAS\cite{g_evonas} effective. ENAS's micro search space carefully limits the types of operations and connections allowed, creating an implicitly "good" search space where most sampled architectures are reasonable. The ecology NAS search space is more open ended and provides no such bias, requiring hte evolutionary process to discover good solutions from a much larger, more diverse space. Lastly, the modest population sizes used (10-30 individuals) and limited generations (50-300) may be insufficient for effective exploration of this larger space within reasonable computational budgets.
+
+\section{Conclusion}
+This work presents a novel approach to Neural Architecture Search by incorporating ecological principles (cooperation, predation, resource competition, and mutation) into the evolutionary search process. While the Topological Ecology based NAS demonstrates some conceptual merit and achieves modest improvements on some tasks, the results reveal significant limitations that prevent it from competing with start of the art NAS methods on complex datasets like CIFAR-10.
+
+\subsection{Key Findings}
+The method shows two distinct behaviors depending on the evaluation strategy. Proxy evaluation, which uses pre-trained supernet weights, produces inconsistent results: improvements on CIFAR-10 (up to 4.74\% accuracy gain) but degradation on MNIST (up to 2.39\% accuracy loss). This suggests that supernet weight sharing mechanism creates a smoothed fitness landscape that provides insufficient selection pressure for meaningful architectural discrimination. 
+
+Training-based evaluation produces more consistent improvements (up to 4.30\% accuracy gain on CIFAR-10), indicating that direct training allows the evolutionary process to better identify effective architectures. However, even with training-based evaluation, the discovered architectures fall short of established NAS methods, highlighting challenges in adapting ecological interactions to discrete architecture search spaces.
+
+Notably, the method excels at discovering compact architectures with fewer active edges than random initialization, suggesting it can identify efficiency tradeoffs. The ecological interactions appear to guide the search towards architectures that balance accuracy with complexity, as evidenced by the stable upward trend in fitness despite noisy accuracy fluctuations. This capacity aware discovery is a promising direction for future NAS research.
+
+\subsection{Future Improvements nad Proposed Directions}
+
+The first priority should be isolating the contribution of each ecological interaction through systematic ablation studies. Comparing against pure mutation and elite selection would clarify whether the ecological operators help or hinder performance. Additionally, redesigning predation and cooperation specifically for discrete architecture spaces could recover the benefits of ecological principles. 
+
+Implementing a hybrid fitness metric combining training based evaluation with zero cost proxies could provide stronger discrimination signals without proportional computational cost. This would allow for increasing per individual training epochs during search and would reduce variance in fitness estimates, improving signal quality. 
+
+Lastly, incorporating architectural inductive biases borrowed from ENAS or other successful methods would reduce the effective search space size. Constraints such as limiting skip connection density, enforcing operation distributions, or requiring minimum path connectivity could improve searchability without sacrificing novelty. 
+
+\subsection{Broader Implications}
+
+Despite its current limitations, the Topological Ecology based NAS demonstrates that ecological principles could guide architecture discovery towards efficient, compact solutions. The method's ability to maintain diversity and avoid premature convergence through interaction based selection is conceptually appealing and may inspire hybrid approaches combining ecological dynamics with more established NAS techniques. Future work should treat this as a proof of concept for ecology inspired search rather than a complete method. 
+
+\newpage
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+
+
+\end{document}
+\endinput
